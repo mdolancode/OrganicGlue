@@ -54,7 +54,7 @@ private:
     OrganicGlueAudioProcessor& audioProcessor;
     OrganicGlueLookAndFeel     lookAndFeel;
 
-    KnobWithLabel driveKnob, hpfKnob, mixKnob, trimKnob;
+    KnobWithLabel thresholdKnob, driveKnob, hpfKnob, mixKnob, trimKnob;
 
     // 3-way release selector
     juce::Label        releaseLabel;
@@ -68,7 +68,7 @@ private:
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 
-    std::unique_ptr<SliderAttachment> driveAttachment, hpfAttachment, mixAttachment, trimAttachment;
+    std::unique_ptr<SliderAttachment> thresholdAttachment, driveAttachment, hpfAttachment, mixAttachment, trimAttachment;
 
     // The release choice parameter is driven through a ParameterAttachment so the three
     // buttons stay in sync with host automation and presets.

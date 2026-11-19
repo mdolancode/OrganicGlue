@@ -70,8 +70,14 @@ void GainReductionMeter::setReduction (float newReductionDb)
 
 void GainReductionMeter::paint (juce::Graphics& g)
 {
+    // Scale labels are centred on their tick marks, so the bar is inset horizontally by
+    // half a label width. This keeps the outermost "0" and "-12" labels fully inside the
+    // component instead of being clipped at its edges.
+    constexpr float labelWidth  = 28.0f;
+    constexpr float labelHeight = 14.0f;
+
     const auto area = getLocalBounds().toFloat();
-    const auto bar  = area.withTrimmedBottom (14.0f);
+    const auto bar  = area.withTrimmedBottom (labelHeight).reduced (labelWidth * 0.5f, 0.0f);
 
     g.setColour (juce::Colour (0xff0b0c0d));
     g.fillRoundedRectangle (bar, 3.0f);
@@ -98,9 +104,10 @@ void GainReductionMeter::paint (juce::Graphics& g)
         g.drawLine (tx, bar.getBottom() - 5.0f, tx, bar.getBottom() - 1.0f, 1.0f);
 
         const auto text  = db == 0 ? juce::String ("0") : "-" + juce::String (db);
-        const auto textX = (int) tx - 14;
+        const auto labelBounds = juce::Rectangle<float> (labelWidth, labelHeight)
+                                     .withCentre ({ tx, bar.getBottom() + labelHeight * 0.5f });
         g.setColour (textDim);
-        g.drawText (text, textX, (int) bar.getBottom(), 28, 14, juce::Justification::centred);
+        g.drawText (text, labelBounds.toNearestInt(), juce::Justification::centred, false);
     }
 }
 
@@ -109,14 +116,16 @@ OrganicGlueAudioProcessorEditor::OrganicGlueAudioProcessorEditor (OrganicGlueAud
     : juce::AudioProcessorEditor (&p), audioProcessor (p)
 {
     setLookAndFeel (&lookAndFeel);
-    setSize (520, 260);
+    setSize (600, 270);
     setResizable (false, false);
 
+    thresholdAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, ParamIDs::threshold, thresholdKnob.slider);
     driveAttachment = std::make_unique<SliderAttachment> (audioProcessor.apvts, ParamIDs::inputDrive, driveKnob.slider);
     hpfAttachment   = std::make_unique<SliderAttachment> (audioProcessor.apvts, ParamIDs::scHpf,      hpfKnob.slider);
     mixAttachment   = std::make_unique<SliderAttachment> (audioProcessor.apvts, ParamIDs::mix,        mixKnob.slider);
     trimAttachment  = std::make_unique<SliderAttachment> (audioProcessor.apvts, ParamIDs::outputTrim, trimKnob.slider);
 
+    setupKnob (thresholdKnob, "THRESHOLD", " dB", 1);
     setupKnob (driveKnob, "DRIVE",  " dB", 1);
     setupKnob (hpfKnob,   "SC HPF", " Hz", 0);
     setupKnob (mixKnob,   "MIX",    " %",  0);
@@ -231,9 +240,20 @@ void OrganicGlueAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
     g.drawText ("ORGANIC GLUE", 20, 8, 240, 26, juce::Justification::centredLeft);
 
+    // Header, right side: "OPTO BUS COMPRESSOR" followed by a subtle outlined badge.
+    constexpr int badgeW = 74, badgeH = 16, badgeGap = 10;
+    const auto badge = juce::Rectangle<int> (getWidth() - 20 - badgeW, 8 + (26 - badgeH) / 2, badgeW, badgeH);
+
     g.setColour (textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("OPTO BUS COMPRESSOR", getWidth() - 220, 8, 200, 26, juce::Justification::centredRight);
+    g.drawText ("OPTO BUS COMPRESSOR", juce::Rectangle<int> (badge.getX() - badgeGap - 170, 8, 170, 26),
+                juce::Justification::centredRight, false);
+
+    g.setColour (OrganicGlueLookAndFeel::accent().withAlpha (0.45f));
+    g.drawRoundedRectangle (badge.toFloat(), 3.0f, 1.0f);
+    g.setColour (OrganicGlueLookAndFeel::accent().withAlpha (0.75f));
+    g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+    g.drawText ("PAPA KUMA", badge, juce::Justification::centred, false);
 
     g.setColour (OrganicGlueLookAndFeel::accent());
     g.fillRect (20, 36, 28, 2);
@@ -250,9 +270,9 @@ void OrganicGlueAudioProcessorEditor::resized()
 
     // Knob row
     auto knobRow = area.removeFromTop (138);
-    const auto knobW = knobRow.getWidth() / 4;
+    const auto knobW = knobRow.getWidth() / 5;
 
-    KnobWithLabel* knobs[] = { &driveKnob, &hpfKnob, &mixKnob, &trimKnob };
+    KnobWithLabel* knobs[] = { &thresholdKnob, &driveKnob, &hpfKnob, &mixKnob, &trimKnob };
     for (auto* k : knobs)
     {
         auto cell = knobRow.removeFromLeft (knobW);
@@ -265,7 +285,7 @@ void OrganicGlueAudioProcessorEditor::resized()
     auto lower = area.removeFromTop (54);
 
     auto left = lower.removeFromLeft (230);
-    lower.removeFromLeft (20);
+    lower.removeFromLeft (16);
     auto right = lower;
 
     releaseLabel.setBounds (left.removeFromTop (16));

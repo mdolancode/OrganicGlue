@@ -15,8 +15,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout OrganicGlueAudioProcessor::c
     std::vector<std::unique_ptr<RangedAudioParameter>> params;
 
     params.push_back (std::make_unique<AudioParameterFloat> (
+        ParameterID { ParamIDs::threshold, 1 }, "Threshold",
+        NormalisableRange<float> (-36.0f, 0.0f, 0.1f), -18.0f,
+        AudioParameterFloatAttributes().withLabel ("dB")));
+
+    params.push_back (std::make_unique<AudioParameterFloat> (
         ParameterID { ParamIDs::inputDrive, 1 }, "Input Drive",
-        NormalisableRange<float> (0.0f, 24.0f, 0.1f), 6.0f,
+        NormalisableRange<float> (0.0f, 18.0f, 0.1f), 0.0f,
         AudioParameterFloatAttributes().withLabel ("dB")));
 
     params.push_back (std::make_unique<AudioParameterChoice> (
@@ -48,6 +53,7 @@ OrganicGlueAudioProcessor::OrganicGlueAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "PARAMETERS", createParameterLayout())
 {
+    thresholdParam   = apvts.getRawParameterValue (ParamIDs::threshold);
     inputDriveParam  = apvts.getRawParameterValue (ParamIDs::inputDrive);
     releaseModeParam = apvts.getRawParameterValue (ParamIDs::releaseMode);
     scHpfParam       = apvts.getRawParameterValue (ParamIDs::scHpf);
@@ -58,17 +64,20 @@ OrganicGlueAudioProcessor::OrganicGlueAudioProcessor()
 //==============================================================================
 void OrganicGlueAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
-    const auto driveGain  = juce::Decibels::decibelsToGain (inputDriveParam->load());
-    const auto outputGain = juce::Decibels::decibelsToGain (outputTrimParam->load());
-    const auto hpfFreq    = scHpfParam->load();
-    const auto mixAmount  = mixParam->load() * 0.01f;
+    const auto thresholdDb = thresholdParam->load();
+    const auto driveDb     = inputDriveParam->load();
+    const auto outputGain  = juce::Decibels::decibelsToGain (outputTrimParam->load());
+    const auto hpfFreq     = scHpfParam->load();
+    const auto mixAmount   = mixParam->load() * 0.01f;
 
-    driveGainSmoothed.reset (sampleRate, smoothingTimeSeconds);
+    thresholdDbSmoothed.reset (sampleRate, smoothingTimeSeconds);
+    driveDbSmoothed.reset (sampleRate, smoothingTimeSeconds);
     outputGainSmoothed.reset (sampleRate, smoothingTimeSeconds);
     hpfFreqSmoothed.reset (sampleRate, smoothingTimeSeconds);
     mixSmoothed.reset (sampleRate, smoothingTimeSeconds);
 
-    driveGainSmoothed.setCurrentAndTargetValue (driveGain);
+    thresholdDbSmoothed.setCurrentAndTargetValue (thresholdDb);
+    driveDbSmoothed.setCurrentAndTargetValue (driveDb);
     outputGainSmoothed.setCurrentAndTargetValue (outputGain);
     hpfFreqSmoothed.setCurrentAndTargetValue (hpfFreq);
     mixSmoothed.setCurrentAndTargetValue (mixAmount);
@@ -112,7 +121,8 @@ void OrganicGlueAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         return;
 
     // Pull the latest parameter values into the smoothers (no allocation, no locks)
-    driveGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (inputDriveParam->load()));
+    thresholdDbSmoothed.setTargetValue (thresholdParam->load());
+    driveDbSmoothed.setTargetValue (inputDriveParam->load());
     outputGainSmoothed.setTargetValue (juce::Decibels::decibelsToGain (outputTrimParam->load()));
     hpfFreqSmoothed.setTargetValue (scHpfParam->load());
     mixSmoothed.setTargetValue (mixParam->load() * 0.01f);
@@ -128,8 +138,10 @@ void OrganicGlueAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
     for (int i = 0; i < numSamples; ++i)
     {
-        const auto driveGain  = driveGainSmoothed.getNextValue();
-        const auto outputGain = outputGainSmoothed.getNextValue();
+        const auto thresholdDb = thresholdDbSmoothed.getNextValue();
+        const auto driveDb     = driveDbSmoothed.getNextValue();
+        const auto driveGain   = juce::Decibels::decibelsToGain (driveDb);
+        const auto outputGain  = outputGainSmoothed.getNextValue();
         const auto hpfFreq    = hpfFreqSmoothed.getNextValue();
         const auto mixAmount  = mixSmoothed.getNextValue();
 
@@ -150,7 +162,7 @@ void OrganicGlueAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
             linkedLevel   = juce::jmax (linkedLevel, std::abs (sc));
         }
 
-        const auto reductionDb = envelope.process (linkedLevel, mode);
+        const auto reductionDb = envelope.process (linkedLevel, thresholdDb, mode);
         maxReductionDb         = juce::jmax (maxReductionDb, reductionDb);
 
         const auto reductionGain = juce::Decibels::decibelsToGain (-reductionDb);
@@ -159,7 +171,7 @@ void OrganicGlueAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         for (int ch = 0; ch < numChannels; ++ch)
         {
             const auto compressed = driven[ch] * reductionGain;
-            const auto wet        = OrganicGlueDSP::AnalogSaturator::process (compressed, reductionDb);
+            const auto wet        = OrganicGlueDSP::AnalogSaturator::process (compressed, reductionDb, driveDb);
             const auto blended    = dry[ch] + mixAmount * (wet - dry[ch]);
 
             channelData[ch][i] = blended * outputGain;

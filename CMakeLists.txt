@@ -6,7 +6,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version" FORCE)
 endif()
 
-project(OrganicGlue VERSION 1.0.0 LANGUAGES C CXX)
+project(OrganicGlue VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,9 +22,9 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(OrganicGlue
-    COMPANY_NAME "MatthewDolanAudio"
+    COMPANY_NAME "PapaKumaAudio"
     PRODUCT_NAME "Organic Glue"
-    BUNDLE_ID com.matthewdolanaudio.organicglue
+    BUNDLE_ID com.papakumaaudio.organicglue
     PLUGIN_MANUFACTURER_CODE Mda1
     PLUGIN_CODE Ogl1
     FORMATS VST3 AU Standalone

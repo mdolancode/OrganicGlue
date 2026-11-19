@@ -13,6 +13,7 @@
 // Parameter IDs (plain C strings so no juce::String is built on the audio thread)
 namespace ParamIDs
 {
+    inline constexpr const char* threshold   = "threshold";
     inline constexpr const char* inputDrive  = "inputDrive";
     inline constexpr const char* releaseMode = "releaseMode";
     inline constexpr const char* scHpf       = "scHpf";
@@ -25,7 +26,7 @@ namespace ParamIDs
 // nothing allocates after prepare() so it is all safe to call from processBlock().
 namespace OrganicGlueDSP
 {
-    inline constexpr float kThresholdDb = -18.0f;  // fixed compressor threshold
+    inline constexpr float kMaxDriveDb  = 18.0f;   // top of the inputDrive range
     inline constexpr float kRatio       = 3.5f;    // 3.5:1
     inline constexpr float kKneeDb      = 8.0f;    // soft-knee width
     inline constexpr float kMaxMeterDb  = 12.0f;   // gain reduction that maps to full saturation scaling
@@ -136,8 +137,9 @@ namespace OrganicGlueDSP
         }
 
         /** @param sidechainAbs  rectified, channel-linked sidechain sample (linear)
+            @param thresholdDb   compressor threshold in dBFS (the `threshold` parameter)
             @return              gain reduction in positive dB */
-        float process (float sidechainAbs, ReleaseMode mode) noexcept
+        float process (float sidechainAbs, float thresholdDb, ReleaseMode mode) noexcept
         {
             // RMS / peak hybrid level detection
             rmsPower = rmsCoef * rmsPower + (1.0f - rmsCoef) * sidechainAbs * sidechainAbs;
@@ -147,7 +149,7 @@ namespace OrganicGlueDSP
 
             const auto level    = 0.6f * rms + 0.4f * peakEnv;
             const auto levelDb  = juce::Decibels::gainToDecibels (level, -120.0f);
-            const auto targetDb = computeReductionDb (levelDb);
+            const auto targetDb = computeReductionDb (levelDb, thresholdDb);
 
             // Opto ballistics, smoothed in the dB domain
             switch (mode)
@@ -183,9 +185,9 @@ namespace OrganicGlueDSP
         }
 
         /** Soft-knee static curve; returns positive dB of reduction. */
-        static float computeReductionDb (float levelDb) noexcept
+        static float computeReductionDb (float levelDb, float thresholdDb) noexcept
         {
-            const auto over  = levelDb - kThresholdDb;
+            const auto over  = levelDb - thresholdDb;
             const auto slope = 1.0f - 1.0f / kRatio;
 
             if (2.0f * over < -kKneeDb)
@@ -211,14 +213,15 @@ namespace OrganicGlueDSP
     //==========================================================================
     /** Gentle asymmetric tanh saturation. A small bias skews the curve (even-order warmth);
         the resulting DC offset is removed and the curve is normalised to unity small-signal
-        gain. The drive into tanh rises gently with gain reduction. */
+        gain. The push into tanh rises gently with gain reduction and with the Drive setting. */
     class AnalogSaturator
     {
     public:
-        static float process (float x, float gainReductionDb) noexcept
+        static float process (float x, float gainReductionDb, float driveDb) noexcept
         {
-            const auto grNorm = std::clamp (gainReductionDb / kMaxMeterDb, 0.0f, 1.0f);
-            const auto g      = 1.0f + 0.75f * grNorm;                      // 1.0 ... 1.75
+            const auto grNorm    = std::clamp (gainReductionDb / kMaxMeterDb, 0.0f, 1.0f);
+            const auto driveNorm = std::clamp (driveDb / kMaxDriveDb, 0.0f, 1.0f);
+            const auto g         = 1.0f + 0.75f * grNorm + 0.5f * driveNorm;  // 1.0 ... 2.25
 
             const auto slope  = g * (1.0f - biasTanh * biasTanh);           // d/dx at x = 0
             return (std::tanh (g * x + bias) - biasTanh) / slope;
@@ -276,6 +279,7 @@ public:
 
 private:
     // Cached raw parameter pointers (no string lookups on the audio thread)
+    std::atomic<float>* thresholdParam   = nullptr;
     std::atomic<float>* inputDriveParam  = nullptr;
     std::atomic<float>* releaseModeParam = nullptr;
     std::atomic<float>* scHpfParam       = nullptr;
@@ -283,7 +287,8 @@ private:
     std::atomic<float>* outputTrimParam  = nullptr;
 
     // Parameter smoothers
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         driveGainSmoothed;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         thresholdDbSmoothed;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         driveDbSmoothed;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         outputGainSmoothed;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> hpfFreqSmoothed;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>         mixSmoothed;
