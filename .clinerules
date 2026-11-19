@@ -1,0 +1,15 @@
+# Organic Glue - Project Rules
+
+## Real-Time Thread Safety
+- NEVER allocate memory (`new`, `malloc`, `std::vector::push_back`, `std::string`), lock mutexes, or perform file/console I/O inside `processBlock()`.
+- Allocate and size everything (buffers, filters, coefficient objects) in `prepareToPlay()`.
+
+## Parameter Smoothing
+- Always use `juce::SmoothedValue` for gain, mix, and filter parameters to prevent clicks or zipper noise.
+
+## State Management
+- Use `juce::AudioProcessorValueTreeState` (APVTS) for all parameters so Ableton Live 12 automation and preset saving work reliably.
+
+## DSP Separation
+- Keep DSP math cleanly encapsulated outside UI editor code.
+- The editor may only read atomics (e.g. `gainReductionDb`) and talk to parameters through APVTS attachments.
