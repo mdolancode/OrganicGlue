@@ -5,8 +5,13 @@ cmake-build-*/
 # macOS
 .DS_Store
 
-# IDE
+# Xcode user state
+*.xcuserstate
+xcuserdata/
+
+# IDE / tooling caches
 .vscode/
 .idea/
-*.xcworkspace/xcuserdata/
-xcuserdata/
+.vs/
+.cache/
+.clangd/
